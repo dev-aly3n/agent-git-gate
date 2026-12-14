@@ -47,7 +47,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 HIGH, MEDIUM = "high", "medium"
 EXIT_CLEAN, EXIT_WARN, EXIT_HIGH, EXIT_ERROR = 0, 1, 2, 3
 BIG_SCRIPT = 1_000_000  # AI Hulud's loader is 6.9-7.5 MB; normal helper scripts are far smaller
@@ -1602,16 +1602,16 @@ def session_notice() -> Optional[Tuple[str, str]]:
     except (OSError, ValueError):
         notices = {}
     notices = notices if isinstance(notices, dict) else {}
-    cli = f'python3 {shlex.quote(str(Path(__file__).resolve()))}'
     if layer2_installed():
         old = copy_version(stable_copy())
         if old and old != VERSION:
-            user = (f"agent-git-gate: your git hooks still run v{old}; the plugin is now v{VERSION}. "
-                    f"To update them, run {INSTALL_SKILL} (see what changed first: https://github.com/dev-aly3n/agent-git-gate/releases).")
-            agent = (f"agent-git-gate notice for the user: their global git hooks run agent-git-gate v{old}, but the "
-                     f"installed plugin is v{VERSION}. In your first reply, tell the user this in one sentence and that "
-                     f"they can update by typing {INSTALL_SKILL} (or running: {cli} install-git-hooks). "
-                     f"Do not run it yourself unless they ask; it changes their global git setup.")
+            user = (f"⚠ agent-git-gate: your git hooks are still on v{old} (plugin is v{VERSION}). "
+                    f"Update them: {INSTALL_SKILL}")
+            agent = (f"agent-git-gate update notice. In your first reply, tell the user in one short, simple sentence: "
+                     f"their agent-git-gate git hooks are still on v{old} while the plugin is v{VERSION}, and they can "
+                     f"update them by typing {INSTALL_SKILL} (release notes: "
+                     f"https://github.com/dev-aly3n/agent-git-gate/releases). No file paths. "
+                     f"Don't run it yourself unless they ask.")
             return user, agent
         return None
     if notices.get("install_hint") == VERSION or notices.get("install_hint_done"):
@@ -1622,12 +1622,13 @@ def session_notice() -> Optional[Tuple[str, str]]:
         notices_file.write_text(json.dumps(notices, indent=1))
     except OSError:
         pass
-    user = (f"agent-git-gate is on: Claude's git clone/pull commands are now checked. "
-            f"To also check pulls you run yourself, run {INSTALL_SKILL}. (Shown once.)")
-    agent = (f"agent-git-gate notice for the user (shown once): the plugin now checks git clone/pull commands that you "
-             f"(Claude) run. Pulls the user runs themselves are only checked after they install the git hooks. In your "
-             f"first reply, mention this in one sentence and that they can type {INSTALL_SKILL} to enable it "
-             f"(or run: {cli} install-git-hooks). Do not run it yourself unless they ask; it changes their global git setup.")
+    user = (f"⚠ agent-git-gate only checks git commands Claude runs. "
+            f"To also protect your own pulls: {INSTALL_SKILL} (safe, undo anytime)")
+    agent = (f"agent-git-gate install notice. In your first reply, tell the user in 1-2 very short, simple sentences, "
+             f"roughly: \"agent-git-gate is installed. By default it only checks git commands I run. To also protect "
+             f"pulls you run yourself, type {INSTALL_SKILL}; it's safe, keeps your existing git hooks working, and you "
+             f"can undo it anytime with /agent-git-gate:uninstall-git-hooks.\" No file paths, no extra detail. "
+             f"Don't run it yourself unless they ask.")
     return user, agent
 
 

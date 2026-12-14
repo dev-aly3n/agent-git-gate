@@ -810,7 +810,10 @@ class SessionNoticeTests(Isolated):
         ctx = first["hookSpecificOutput"]
         self.assertEqual(ctx["hookEventName"], "SessionStart")
         self.assertIn("/agent-git-gate:install-git-hooks", ctx["additionalContext"])  # and the agent is told to relay it
-        self.assertIn("install-git-hooks", ctx["additionalContext"].split("or running:")[-1] if "or running:" in ctx["additionalContext"] else ctx["additionalContext"])
+        self.assertNotIn("/.claude/plugins/", ctx["additionalContext"])  # no internal paths, they change every version
+        self.assertNotIn("agent_git_gate.py", ctx["additionalContext"])
+        self.assertIn("undo", ctx["additionalContext"])  # tells them it's safe and reversible
+        self.assertLess(len(first["systemMessage"]), 160)  # one short line
         self.assertEqual(self.start(), {})  # once
         self.assertEqual(self.start(), {})
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 — 2026-12-14
+
+- Session notices are short and plain: the user sees one ⚠ line, and Claude says it in its first reply in 1-2 simple sentences, with no file paths. The install hint says what's covered by default and that installing the git hooks is safe and reversible.
+- Docs: CI tests Python 3.9 on Ubuntu 24.04 (the newest Ubuntu image has no 3.9 build).
+
 ## 0.1.0 — 2026-12-14
 
 First release.
