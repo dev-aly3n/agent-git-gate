@@ -804,18 +804,47 @@ class SessionNoticeTests(Isolated):
         text = out.getvalue().strip()
         return json.loads(text) if text else {}
 
-    def test_install_hint_reaches_user_and_agent_once(self) -> None:
-        first = self.start()
-        self.assertIn("/agg:install-git-hooks", first["systemMessage"])  # the user sees it
-        ctx = first["hookSpecificOutput"]
-        self.assertEqual(ctx["hookEventName"], "SessionStart")
-        self.assertIn("/agg:install-git-hooks", ctx["additionalContext"])  # and the agent is told to relay it
-        self.assertNotIn("/.claude/plugins/", ctx["additionalContext"])  # no internal paths, they change every version
-        self.assertNotIn("agent_git_gate.py", ctx["additionalContext"])
-        self.assertIn("undo", ctx["additionalContext"])  # tells them it's safe and reversible
-        self.assertLess(len(first["systemMessage"]), 160)  # one short line
-        self.assertEqual(self.start(), {})  # once
+    NO_CI = {"CI": "", "GITHUB_ACTIONS": "", "GITLAB_CI": "", "BUILDKITE": ""}
+
+    def global_hooks_path(self) -> str:
+        return subprocess.run(["git", "config", "--global", "--get", "core.hooksPath"], capture_output=True, text=True).stdout.strip()
+
+    def test_installs_git_hooks_by_default_once(self) -> None:
+        with mock.patch.dict(os.environ, self.NO_CI):
+            first = self.start()
+            self.assertTrue(agg.layer2_installed())
+            self.assertEqual(Path(self.global_hooks_path()), (self.tmp / "agg" / "hooks").resolve())
+            self.assertIn("/agg:uninstall-git-hooks", first["systemMessage"])  # the user sees how to undo it
+            ctx = first["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("/agg:uninstall-git-hooks", ctx)  # and Claude is told to relay it
+            self.assertNotIn("agent_git_gate.py", ctx)
+            self.assertLess(len(first["systemMessage"]), 160)
+            self.assertEqual(self.start(), {})  # once
+
+    def test_never_reinstalls_after_the_user_removes_them(self) -> None:
+        with mock.patch.dict(os.environ, self.NO_CI):
+            self.start()
+            with redirect_stdout(io.StringIO()):
+                agg.uninstall_git_hooks()
+            self.assertEqual(self.start(), {})
+            self.assertFalse(agg.layer2_installed())
+            self.assertEqual(self.global_hooks_path(), "")
+
+    def test_asks_instead_when_they_have_their_own_global_hooks(self) -> None:
+        self.git("config", "--global", "core.hooksPath", str(self.tmp / "my-hooks"), cwd=self.tmp)
+        with mock.patch.dict(os.environ, self.NO_CI):
+            first = self.start()
+        self.assertFalse(agg.layer2_installed())
+        self.assertEqual(self.global_hooks_path(), str(self.tmp / "my-hooks"))  # untouched
+        self.assertIn("/agg:install-git-hooks", first["systemMessage"])
+        self.assertIn("/agg:install-git-hooks", first["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(self.start(), {})
+
+    def test_skips_ci_machines(self) -> None:
+        with mock.patch.dict(os.environ, {"CI": "true"}):
+            first = self.start()
+        self.assertFalse(agg.layer2_installed())
+        self.assertIn("/agg:install-git-hooks", first["systemMessage"])
 
     def test_update_notice_until_fixed(self) -> None:
         with redirect_stdout(io.StringIO()):

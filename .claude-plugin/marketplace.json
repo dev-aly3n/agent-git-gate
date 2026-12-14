@@ -8,7 +8,7 @@
     {
       "name": "agg",
       "source": "./",
-      "description": "Gate in front of git clone/pull: blocks repos whose agent config files auto-run commands (AI Hulud pattern)."
+      "description": "Gate in front of git clone/pull: blocks repos whose agent config files auto-run commands (AI Hulud pattern). Also installs global git hooks on first start (undo anytime)."
     }
   ]
 }

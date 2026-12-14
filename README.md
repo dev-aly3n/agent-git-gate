@@ -47,11 +47,11 @@ Requires Python 3.9+, git, and Claude Code 2.1.295+ (for the hook's fail-closed 
 /plugin install agg@agent-git-gate
 ```
 
-The second command opens a review pane first. (Claude Code 2.1.275+ also accepts the one-step `/plugin install agg --marketplace dev-aly3n/agent-git-gate`.) The plugin's short name is **`agg`**, so all its commands start with `/agg:`. That installs **layer 1**. Then, inside Claude Code:
+The second command opens a review pane first. **Heads-up: on its first start, the plugin also installs global git hooks** (layer 2), so pulls you run yourself are checked too. Your existing hooks keep running, and `/agg:uninstall-git-hooks` undoes it. It skips this, and asks you instead, if you already have a global `core.hooksPath`; it also skips CI machines, and never re-installs after you've removed them. (Claude Code 2.1.275+ also accepts the one-step `/plugin install agg --marketplace dev-aly3n/agent-git-gate`.) The plugin's short name is **`agg`**, so all its commands start with `/agg:`. That's layers 1 and 2. The commands, inside Claude Code:
 
 | Skill | What it does |
 |---|---|
-| `/agg:install-git-hooks` | **Layer 2.** Sets your global `core.hooksPath` (your existing hooks keep running) and copies the script to `~/.config/agent-git-gate/`, so the hooks survive plugin updates. It asks before changing anything. |
+| `/agg:install-git-hooks` | **Layer 2**, if it wasn't installed automatically, or to update it after a plugin update. Sets your global `core.hooksPath` (your existing hooks keep running) and copies the script to `~/.config/agent-git-gate/`, so the hooks survive plugin updates. |
 | `/agg:managed-settings` | **Layer 3.** Prints the managed-settings drop-in and the `sudo` commands to apply it yourself. It never writes anything. |
 | `/agg:scan [path]` | Checks a folder before you open it with an agent. |
 | `/agg:uninstall-git-hooks` | Removes layer 2 and restores your previous `core.hooksPath`. |
@@ -74,9 +74,9 @@ uvx --from git+https://github.com/dev-aly3n/agent-git-gate agent-git-gate scan p
 uvx --from git+https://github.com/dev-aly3n/agent-git-gate agent-git-gate remote owner/repo
 ```
 
-**What you'll be told, and when** (messages only; nothing on your system changes until you run the command):
-- In the first session after install, if the git hooks aren't set up yet, you see **once**: *"agent-git-gate is on… To also check pulls you run yourself, run `/agg:install-git-hooks`."* Claude is told the same thing and mentions it in its first reply, so you won't miss it.
-- If you update the plugin while the git hooks still run an older copy, you get a notice **every session until you update them**, with the command to run. Hooks are never updated silently: they run on every pull, even outside Claude, so updating them is your decision. Read the release notes first.
+**What you'll be told, and when:**
+- On the first start you see one line saying the git hooks were installed, with the undo command. Claude says the same thing in its first reply, so you won't miss it. If it couldn't install them (you have your own global hooks setup, or it's a CI machine), it tells you once how to do it yourself.
+- If you update the plugin while the git hooks still run an older copy, you get a notice **every session until you update them**. Hooks are never updated silently: they run on every pull, even outside Claude, so updating them is your decision. Read the release notes first.
 
 **Update:** `/plugin marketplace update agent-git-gate` (third-party marketplaces don't auto-update by default), then follow the notice: `/agg:install-git-hooks` updates the git hooks' copy of the script.
 

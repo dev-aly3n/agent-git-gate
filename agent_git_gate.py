@@ -23,6 +23,8 @@ Python 3.9+, standard library only.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import logging
 
@@ -47,7 +49,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 HIGH, MEDIUM = "high", "medium"
 EXIT_CLEAN, EXIT_WARN, EXIT_HIGH, EXIT_ERROR = 0, 1, 2, 3
 BIG_SCRIPT = 1_000_000  # AI Hulud's loader is 6.9-7.5 MB; normal helper scripts are far smaller
@@ -1513,6 +1515,14 @@ def uninstall_git_hooks() -> int:
     for name in HOOK_NAMES:
         (hooks_dir / name).unlink(missing_ok=True)
     stable_copy().unlink(missing_ok=True)
+    try:
+        nf = home() / "notices.json"
+        notices = json.loads(nf.read_text()) if nf.exists() else {}
+        if isinstance(notices, dict):
+            notices["user_uninstalled"] = True
+            nf.write_text(json.dumps(notices, indent=1))
+    except (OSError, ValueError):
+        pass
     print(f"agent-git-gate: restored core.hooksPath to {prev if prev else '(unset)'}")
     return 0
 
@@ -1592,9 +1602,45 @@ def layer2_installed() -> bool:
     return bool(current) and Path(os.path.expanduser(current)).resolve() == Path(hooks_dir).resolve()
 
 
+def is_ci() -> bool:
+    return any(os.environ.get(v, "").lower() in ("1", "true") for v in ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE"))
+
+
+def save_notices(notices: Dict[str, object]) -> None:
+    try:
+        f = home() / "notices.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(notices, indent=1))
+    except OSError:
+        pass
+
+
+def auto_install_layer2(notices: Dict[str, object]) -> Optional[Tuple[str, str]]:
+    """Install the git hooks by default, once (the plugin description says so before install). Never again
+    after the user removes them, never over someone's own global core.hooksPath, never on CI machines."""
+    if notices.get("auto_install_done") or notices.get("user_uninstalled") or is_ci():
+        return None
+    if effective_hooks_path():
+        return None  # they manage their own global hooks: ask instead (the hint below)
+    notices["auto_install_done"] = True
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        code = install_git_hooks()
+    if code != 0 or not layer2_installed():
+        return None
+    notices["install_hint_done"] = True
+    user = (f"✓ agent-git-gate now also checks pulls you run yourself (installed git hooks; "
+            f"your existing hooks still run). Undo: /agg:uninstall-git-hooks")
+    agent = ("agent-git-gate notice. In your first reply, tell the user in 1-2 very short, simple sentences, roughly: "
+             "\"agent-git-gate is set up: it checks the git commands I run and the pulls you run yourself. It installed "
+             "git hooks for that (your existing hooks still work); undo anytime with /agg:uninstall-git-hooks.\" "
+             "No file paths, no extra detail.")
+    return user, agent
+
+
 def session_notice() -> Optional[Tuple[str, str]]:
-    """(message for the user, context for the agent), or None. Only messages: nothing on the system changes.
-    - install hint: once, the first session after the plugin is installed, if the git hooks aren't set up;
+    """(message for the user, context for the agent), or None.
+    - first session: installs the git hooks once by default (see auto_install_layer2), else a one-time hint;
     - update notice: every session while the git hooks run an older copy than the plugin, until it's fixed."""
     notices_file = home() / "notices.json"
     try:
@@ -1614,6 +1660,10 @@ def session_notice() -> Optional[Tuple[str, str]]:
                      f"Don't run it yourself unless they ask.")
             return user, agent
         return None
+    auto = auto_install_layer2(notices)
+    if auto:
+        save_notices(notices)
+        return auto
     if notices.get("install_hint") == VERSION or notices.get("install_hint_done"):
         return None
     notices["install_hint"] = VERSION
