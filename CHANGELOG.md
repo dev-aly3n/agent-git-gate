@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — 2026-12-15
+
+- `uninstall-git-hooks`: if the hooks folder you had before installing no longer exists, it unsets `core.hooksPath` instead of pointing git at a missing folder, which would quietly disable every repo's own hooks, and says so.
+- `uninstall-git-hooks` reminds you of files it quarantined that are still renamed, with a review-then-restore command for each.
+
 ## 0.3.0 — 2026-12-15
 
 - **The git hooks (layer 2) are installed by default**, on the plugin's first start, so pulls you run yourself are checked without an extra step. This is said in the plugin description before you install. Your existing hooks keep running, and `/agg:uninstall-git-hooks` undoes it. It's skipped, and you're asked instead, when you already have a global `core.hooksPath`; it's skipped on CI machines; and it's never re-installed after you remove the hooks.

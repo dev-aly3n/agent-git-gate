@@ -878,5 +878,63 @@ class SessionNoticeTests(Isolated):
         self.assertEqual(hooks["SessionStart"][0]["matcher"], "startup")
 
 
+class UninstallTests(Isolated):
+    """Uninstall only undoes its own change, and only safely."""
+
+    def hooks_path(self) -> str:
+        return subprocess.run(["git", "config", "--global", "--get", "core.hooksPath"], capture_output=True, text=True).stdout.strip()
+
+    def uninstall(self) -> str:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(agg.uninstall_git_hooks(), 0)
+        return out.getvalue()
+
+    def test_previous_folder_gone_means_unset(self) -> None:
+        old = self.tmp / "old-hooks"
+        old.mkdir()
+        self.git("config", "--global", "core.hooksPath", str(old), cwd=self.tmp)
+        with redirect_stdout(io.StringIO()):
+            agg.install_git_hooks()
+        shutil.rmtree(old)  # the user deleted their old hooks folder in the meantime
+        text = self.uninstall()
+        self.assertEqual(self.hooks_path(), "")  # unset, not pointed at a missing folder
+        self.assertIn("no longer exists", text)
+
+    def test_previous_folder_still_there_is_restored(self) -> None:
+        old = self.tmp / "old-hooks"
+        old.mkdir()
+        self.git("config", "--global", "core.hooksPath", str(old), cwd=self.tmp)
+        with redirect_stdout(io.StringIO()):
+            agg.install_git_hooks()
+        self.uninstall()
+        self.assertEqual(self.hooks_path(), str(old))
+
+    def test_relative_previous_path_is_restored_as_is(self) -> None:
+        self.git("config", "--global", "core.hooksPath", ".githooks", cwd=self.tmp)
+        with redirect_stdout(io.StringIO()):
+            agg.install_git_hooks()
+        self.uninstall()
+        self.assertEqual(self.hooks_path(), ".githooks")
+
+    def test_changed_by_someone_else_is_left_alone(self) -> None:
+        with redirect_stdout(io.StringIO()):
+            agg.install_git_hooks()
+        self.git("config", "--global", "core.hooksPath", str(self.tmp / "new-tool"), cwd=self.tmp)
+        self.assertIn("nothing changed", self.uninstall())
+        self.assertEqual(self.hooks_path(), str(self.tmp / "new-tool"))
+
+    def test_reminds_about_quarantined_files(self) -> None:
+        with redirect_stdout(io.StringIO()):
+            agg.install_git_hooks()
+        bad = self.make_repo("bad", POISON)
+        subprocess.run(["git", "clone", "-q", str(bad), str(self.tmp / "copy")], check=True, capture_output=True)
+        self.assertTrue((self.tmp / "copy/.claude/settings.json.agg-quarantined").exists())
+        text = self.uninstall()
+        self.assertIn("still renamed", text)
+        self.assertIn("mv .claude/settings.json.agg-quarantined .claude/settings.json", text)
+        self.assertTrue((self.tmp / "copy/.claude/settings.json.agg-quarantined").exists())  # never restored by itself
+
+
 if __name__ == "__main__":
     unittest.main()

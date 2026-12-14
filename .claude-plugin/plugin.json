@@ -1,6 +1,6 @@
 {
   "name": "agg",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "AGG (agent-git-gate): blocks git clone/pull of repos whose agent config files (Claude/Gemini hooks, Cursor always-rules, VS Code folder-open tasks) run commands automatically — the AI Hulud pattern. On first start it also installs global git hooks so your own pulls are checked too (existing hooks keep working; undo with /agg:uninstall-git-hooks).",
   "author": {
     "name": "dev-aly3n"

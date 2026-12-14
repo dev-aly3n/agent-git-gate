@@ -49,7 +49,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 HIGH, MEDIUM = "high", "medium"
 EXIT_CLEAN, EXIT_WARN, EXIT_HIGH, EXIT_ERROR = 0, 1, 2, 3
 BIG_SCRIPT = 1_000_000  # AI Hulud's loader is 6.9-7.5 MB; normal helper scripts are far smaller
@@ -1388,7 +1388,38 @@ def quarantine(repo: Path, findings: List[Finding]) -> List[Tuple[str, str]]:
             dst = src.with_name(f"{src.name}{QUARANTINE_SUFFIX}{n}")
         src.rename(dst)
         moved.append((path, dst.relative_to(repo).as_posix()))
+    if moved:
+        try:
+            log = home() / "quarantine.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with log.open("a", encoding="utf-8") as f:
+                for src_rel, dst_rel in moved:
+                    f.write(json.dumps({"repo": str(repo), "file": src_rel, "renamed_to": dst_rel}) + "\n")
+        except OSError:
+            pass
     return moved
+
+
+def quarantined_still_present() -> List[Tuple[Path, str, str]]:
+    """Files AGG renamed that are still renamed: (repo, original path, quarantined path)."""
+    out: List[Tuple[Path, str, str]] = []
+    seen: Set[Tuple[str, str]] = set()
+    try:
+        lines = (home() / "quarantine.log").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        repo, src, dst = str(rec.get("repo", "")), str(rec.get("file", "")), str(rec.get("renamed_to", ""))
+        if repo and dst and (repo, dst) not in seen and (Path(repo) / dst).exists():
+            seen.add((repo, dst))
+            out.append((Path(repo), src, dst))
+    return out
 
 
 def git_hook_scan(name: str, args: Sequence[str]) -> int:
@@ -1508,6 +1539,13 @@ def uninstall_git_hooks() -> int:
               f"  Nothing changed. Set it yourself: git config --global core.hooksPath <old path>  (or --unset)", file=sys.stderr)
         return EXIT_ERROR
     prev = state.get("previous_global_hooks_path")
+    note = ""
+    if isinstance(prev, str) and prev and (prev.startswith("~") or os.path.isabs(prev)) \
+            and not Path(os.path.expanduser(prev)).is_dir():
+        # restoring a folder that's gone would make git quietly run no hooks at all, not even each repo's own
+        note = (f"\n  Your previous core.hooksPath ({prev}) no longer exists, so it was unset instead: "
+                f"git runs each repository's own .git/hooks again.")
+        prev = None
     r = git_config(["--global"], ["core.hooksPath", str(prev)]) if isinstance(prev, str) and prev else git_config(["--global"], ["--unset", "core.hooksPath"])
     if r.returncode != 0:
         print(f"agent-git-gate: git config failed: {r.stderr.strip()}", file=sys.stderr)
@@ -1523,7 +1561,13 @@ def uninstall_git_hooks() -> int:
             nf.write_text(json.dumps(notices, indent=1))
     except (OSError, ValueError):
         pass
-    print(f"agent-git-gate: restored core.hooksPath to {prev if prev else '(unset)'}")
+    print(f"agent-git-gate: restored core.hooksPath to {prev if prev else '(unset)'}{note}")
+    left = quarantined_still_present()
+    if left:
+        print(f"  Reminder: {len(left)} file(s) it quarantined are still renamed (on purpose: they looked dangerous).")
+        print("  Review each one before restoring it:")
+        for repo, src, dst in left:
+            print(f"    cd {shlex.quote(str(repo))} && mv {shlex.quote(dst)} {shlex.quote(src)}")
     return 0
 
 
