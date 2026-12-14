@@ -1,0 +1,11 @@
+{
+  "name": "agent-git-gate",
+  "version": "0.1.0",
+  "description": "Blocks git clone/pull of repos whose agent config files (Claude/Gemini hooks, Cursor always-rules, VS Code folder-open tasks) run commands automatically — the AI Hulud pattern.",
+  "author": { "name": "dev-aly3n" },
+  "homepage": "https://github.com/dev-aly3n/agent-git-gate",
+  "repository": "https://github.com/dev-aly3n/agent-git-gate",
+  "license": "MIT",
+  "keywords": ["security", "supply-chain", "hooks", "git", "ai-hulud"],
+  "network": { "hosts": ["github.com", "api.github.com"] }
+}

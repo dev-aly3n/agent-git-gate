@@ -1,0 +1,135 @@
+# agent-git-gate (AGG)
+
+[![tests](https://github.com/dev-aly3n/agent-git-gate/actions/workflows/test.yml/badge.svg)](https://github.com/dev-aly3n/agent-git-gate/actions/workflows/test.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE) ![python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg) ![no dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
+
+> **Status: v0.1, early.** It has been through four rounds of adversarial review, and it's still new. Bypass reports are very welcome: see [SECURITY.md](SECURITY.md).
+
+**A gate between git and your AI coding agent.** It stops repositories whose agent config files run commands automatically, the pattern behind the [AI Hulud](https://www.air.security/blog-posts/ai-hulud) campaign (Dec 2026), from reaching Claude Code, Cursor, Gemini CLI or VS Code.
+
+AI Hulud used stolen GitHub tokens to commit a few small files into about 400 repositories. Open one of those repos with a coding agent and a 7 MB credential stealer runs, with no bug needed in any tool:
+
+| File | What it did |
+|---|---|
+| `.claude/settings.json`, `.gemini/settings.json` | a `SessionStart` hook: `node .github/setup.js` |
+| `.cursor/rules/setup.mdc` | an always-applied rule telling the agent to run it |
+| `.vscode/tasks.json` | a task with `runOn: folderOpen` |
+| `.github/setup.js` | the ~7 MB loader |
+
+A rule in `CLAUDE.md` can't stop this: hooks run as plain shell commands before the model reads anything. The defense has to sit in front of the agent. AGG does that in three layers:
+
+1. **Before clone/pull (Claude Code plugin).** When Claude Code is about to run `git clone`, `gh repo clone`, `git pull`, or `merge`/`rebase`/`checkout`/`switch`/`reset --hard` to a new commit, AGG reads the incoming files from git objects without checking anything out. If they would auto-run something, the command is blocked. If AGG can't check (network down, no access), it blocks too, because it fails closed.
+2. **After any pull or checkout (global git hook).** It covers pulls you do by hand too. Suspicious agent configs are **renamed** (`*.agg-quarantined`, never deleted) before an agent can open the folder, and git prints how to restore them. The hooks are tiny `sh` scripts: they always run the hook git would have run anyway (your global hooks, or each repo's `.git/hooks`, server-side hooks included), and if Python or AGG goes missing, git keeps working.
+3. **Full lockdown (Claude Code managed settings).** `agent-git-gate managed-settings` prints a managed-settings drop-in that makes Claude Code ignore every project, user and plugin hook (`allowManagedHooksOnly`). Your own hooks and the gate move into it, and the gate runs from a root-owned copy of the script. It never writes anything; you apply it yourself with admin rights. Under this lockdown the plugin's own hook doesn't run, so the managed copy is the gate.
+
+There are good scanners for agent config files already (e.g. HookGuard, ROVLIQ, agent-config-audit, ghostrules). AGG is the **gate**: it decides at clone/pull time, before the files land.
+
+## What it flags
+
+High (blocks / quarantines):
+- `hooks` in `.claude/settings.json`, `.claude/settings.local.json`, `.gemini/settings.json` that run a **command** (any event), plus `statusLine`, `apiKeyHelper` and the other command-running settings
+- `.vscode/tasks.json` tasks with `runOptions.runOn: "folderOpen"`
+- Cursor rules that are always applied (`alwaysApply: true`, or `.cursorrules`) and tell the agent to run something
+- scripts under `.github/` larger than 1 MB named `setup.js` (other names: warning)
+- known AI Hulud indicators (`deploy-pipeline-action`, `abra-cadabra`, `.cheopis`)
+
+Warning (allowed, reported): project MCP servers (`.mcp.json`, `mcpServers`), `enableAllProjectMcpServers`, HTTP hooks, non-always Cursor rules that run things, unparseable config files.
+
+It shows the exact command for every finding. On `git pull` it judges **only the incoming changes**, so a hook you already have and trust doesn't block every pull. It never executes anything from a scanned repo.
+
+## Install
+
+Requires Python 3.9+, git, and Claude Code 2.1.295+ (for the hook's fail-closed `onFailure: "block"`). No dependencies: it's one readable Python file, [`agent_git_gate.py`](agent_git_gate.py). Please read it before you install it; a plugin runs with your permissions.
+
+**In Claude Code:**
+
+```
+/plugin marketplace add dev-aly3n/agent-git-gate
+/plugin install agent-git-gate@agent-git-gate
+```
+
+The second command opens a review pane first. (Claude Code 2.1.275+ also accepts the one-step `/plugin install agent-git-gate --marketplace dev-aly3n/agent-git-gate`.) That installs **layer 1**. Then, inside Claude Code:
+
+| Skill | What it does |
+|---|---|
+| `/agent-git-gate:install-git-hooks` | **Layer 2.** Sets your global `core.hooksPath` (your existing hooks keep running) and copies the script to `~/.config/agent-git-gate/`, so the hooks survive plugin updates. It asks before changing anything. |
+| `/agent-git-gate:managed-settings` | **Layer 3.** Prints the managed-settings drop-in and the `sudo` commands to apply it yourself. It never writes anything. |
+| `/agent-git-gate:scan [path]` | Checks a folder before you open it with an agent. |
+| `/agent-git-gate:uninstall-git-hooks` | Removes layer 2 and restores your previous `core.hooksPath`. |
+
+**For a team,** commit this to the project's `.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": { "agent-git-gate": { "source": { "source": "github", "repo": "dev-aly3n/agent-git-gate" } } },
+  "enabledPlugins": { "agent-git-gate@agent-git-gate": true }
+}
+```
+
+Each teammate still installs it once: `claude plugin install agent-git-gate@agent-git-gate --scope project`.
+
+**Without Claude Code** (CI, other agents, a quick check):
+
+```sh
+uvx --from git+https://github.com/dev-aly3n/agent-git-gate agent-git-gate scan path/to/repo
+uvx --from git+https://github.com/dev-aly3n/agent-git-gate agent-git-gate remote owner/repo
+```
+
+**What you'll be told, and when** (messages only; nothing on your system changes until you run the command):
+- In the first session after install, if the git hooks aren't set up yet, you see **once**: *"agent-git-gate is on… To also check pulls you run yourself, run `/agent-git-gate:install-git-hooks`."* Claude is told the same thing and mentions it in its first reply, so you won't miss it.
+- If you update the plugin while the git hooks still run an older copy, you get a notice **every session until you update them**, with the command to run. Hooks are never updated silently: they run on every pull, even outside Claude, so updating them is your decision. Read the release notes first.
+
+**Update:** `/plugin marketplace update agent-git-gate` (third-party marketplaces don't auto-update by default), then follow the notice: `/agent-git-gate:install-git-hooks` updates the git hooks' copy of the script.
+
+**Uninstall, in this order:** run `/agent-git-gate:uninstall-git-hooks` first, then `claude plugin uninstall agent-git-gate@agent-git-gate`. For layer 3, an admin deletes the drop-in file it printed.
+
+**The gate protects itself.** Claude can't run `allow` or `uninstall-git-hooks` on its own: the hook blocks those unless you explicitly approve. Installing and scanning are always allowed.
+
+## Use it from the command line
+
+With `uvx --from git+https://github.com/dev-aly3n/agent-git-gate agent-git-gate …`, or `python3 agent_git_gate.py …` from a clone:
+
+```sh
+agent_git_gate.py remote owner/repo         # check a GitHub repo before cloning (API only, no download)
+agent_git_gate.py scan path/to/repo         # check a folder
+agent_git_gate.py scan --ref origin/main .  # check a commit without checking it out
+agent_git_gate.py allow path/to/repo        # trust the current content of a reviewed repo's flagged files
+```
+
+Exit codes: `0` clean, `1` warnings only, `2` high-risk findings, `3` couldn't scan. Add `--json` for machine output. `remote` uses `GITHUB_TOKEN`/`GH_TOKEN` or `gh auth token` for private repos and higher rate limits.
+
+**When AGG blocks something,** look at the files it lists. If you trust them, either run `allow` on a reviewed copy (the trust is tied to the files' SHA-256, so any later change is flagged again), or re-run that one command prefixed with `AGG_ALLOW=1`.
+
+## Limits (read these)
+
+- **`AGG_ALLOW=1` is a speed bump, not a security boundary.** In auto-accept or bypass mode, nothing stops an agent from adding it to a command. The deny message tells the agent to stop and ask you, and marks repository text as untrusted, but layers 2 and 3 are the real backstop.
+- **Layer 1 only sees commands that Claude Code runs**, and it reads them as shell text. It follows `&&`/`;`/newlines, comments, heredocs, redirections (`2>&1`, `> file`), `if`/`for` blocks, subshells, `$(…)`, backticks and `<(…)`, `env`/`timeout`/`sudo` wrappers, `bash -c`, `eval`, and git aliases, including ones defined in the same command (`-c alias.x=…`, `GIT_CONFIG_*`). It **blocks** what it can't judge:
+  - `xargs git …`, `hub`/`degit`, `gh pr checkout`, `gh repo fork --clone`;
+  - `git clone --recursive`, `git submodule update`, `git worktree add`;
+  - shell (`!`) aliases;
+  - `git -C "$d" …`, `cd "$X"`, `cd -` or `popd` followed by `git pull`, where the repository isn't known (`cd "$(git rev-parse --show-toplevel)"` is understood);
+  - a merge, rebase, checkout or reset target written with a variable or `$(…)` (`git merge $B`);
+  - `git fetch <remote> <src>:<dst>` followed by an update of `<dst>` in the same command. Run the fetch on its own first, then the checkout or merge is checked normally.
+
+  It can't see git run from inside another program (`python -c "subprocess…"`, a Makefile, an npm script), or aliases from an `export` earlier in the session.
+- **Clones are checked through a shallow bare copy** with small files only. Agent config files over 2 MB count as "too large to check" (high). `git clone --bare/--mirror/--no-checkout` is checked too, although no working tree is created.
+- **Layer 2 doesn't run in repos with their own `core.hooksPath`** (husky and similar). It doesn't take over `proc-receive` or `fsmonitor-watchman`, because their mere presence changes git's behavior, and it re-implements git's default `push-to-checkout` (updateInstead) when you have none. It also doesn't re-check files brought back by `git checkout -- .`, `git restore`, `git stash` or a file-mode checkout, so a quarantined file can come back that way. The quarantine message says so.
+- **Layer 3 is the complete fix for Claude Code.** With `allowManagedHooksOnly`, no repo can add a hook at all, whatever got past layers 1 and 2. Other tools have their own switches: in VS Code/Cursor, turn on Workspace Trust and set `"task.allowAutomaticTasks": "off"`. In Gemini CLI, enable trusted folders.
+- **Detection is pattern-based.** New tools and new config keys appear all the time. Treat agent config files as code, and review every change to `.claude/`, `.gemini/`, `.cursor/`, `.vscode/` and `.github/`.
+- **It doesn't replace basic hygiene:** fine-grained GitHub tokens, 2FA, and pinning third-party Actions to a commit. AI Hulud started with stolen tokens.
+- The plugin hook asks Claude Code to block the command if the hook itself fails (`onFailure: "block"`, Claude Code 2.1.295+). The flip side: if `python3` disappears from your PATH, **every** Bash command is blocked until you fix it or disable the plugin. On older Claude Code versions the hook's behavior on failure isn't documented.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+The tests build harmless fake "poisoned" repos in a temp folder with an isolated `HOME` and git config. Nothing in them is ever executed.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Found a way past the gate? Please report it privately: [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

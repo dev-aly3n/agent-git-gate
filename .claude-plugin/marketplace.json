@@ -1,0 +1,12 @@
+{
+  "name": "agent-git-gate",
+  "description": "Gate in front of git clone/pull for agent config files that auto-run commands.",
+  "owner": { "name": "dev-aly3n" },
+  "plugins": [
+    {
+      "name": "agent-git-gate",
+      "source": "./",
+      "description": "Gate in front of git clone/pull: blocks repos whose agent config files auto-run commands (AI Hulud pattern)."
+    }
+  ]
+}
