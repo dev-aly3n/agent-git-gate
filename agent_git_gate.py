@@ -47,7 +47,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 HIGH, MEDIUM = "high", "medium"
 EXIT_CLEAN, EXIT_WARN, EXIT_HIGH, EXIT_ERROR = 0, 1, 2, 3
 BIG_SCRIPT = 1_000_000  # AI Hulud's loader is 6.9-7.5 MB; normal helper scripts are far smaller
@@ -1572,7 +1572,7 @@ def managed_settings() -> int:
 
 # ---------------------------------------------------------------- session start: tell the user (and their agent) once
 
-INSTALL_SKILL = "/agent-git-gate:install-git-hooks"
+INSTALL_SKILL = "/agg:install-git-hooks"
 
 
 def copy_version(path: Path) -> Optional[str]:
@@ -1627,7 +1627,7 @@ def session_notice() -> Optional[Tuple[str, str]]:
     agent = (f"agent-git-gate install notice. In your first reply, tell the user in 1-2 very short, simple sentences, "
              f"roughly: \"agent-git-gate is installed. By default it only checks git commands I run. To also protect "
              f"pulls you run yourself, type {INSTALL_SKILL}; it's safe, keeps your existing git hooks working, and you "
-             f"can undo it anytime with /agent-git-gate:uninstall-git-hooks.\" No file paths, no extra detail. "
+             f"can undo it anytime with /agg:uninstall-git-hooks.\" No file paths, no extra detail. "
              f"Don't run it yourself unless they ask.")
     return user, agent
 

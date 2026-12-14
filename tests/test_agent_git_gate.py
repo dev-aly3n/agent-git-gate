@@ -806,10 +806,10 @@ class SessionNoticeTests(Isolated):
 
     def test_install_hint_reaches_user_and_agent_once(self) -> None:
         first = self.start()
-        self.assertIn("/agent-git-gate:install-git-hooks", first["systemMessage"])  # the user sees it
+        self.assertIn("/agg:install-git-hooks", first["systemMessage"])  # the user sees it
         ctx = first["hookSpecificOutput"]
         self.assertEqual(ctx["hookEventName"], "SessionStart")
-        self.assertIn("/agent-git-gate:install-git-hooks", ctx["additionalContext"])  # and the agent is told to relay it
+        self.assertIn("/agg:install-git-hooks", ctx["additionalContext"])  # and the agent is told to relay it
         self.assertNotIn("/.claude/plugins/", ctx["additionalContext"])  # no internal paths, they change every version
         self.assertNotIn("agent_git_gate.py", ctx["additionalContext"])
         self.assertIn("undo", ctx["additionalContext"])  # tells them it's safe and reversible
@@ -826,7 +826,7 @@ class SessionNoticeTests(Isolated):
         for _ in range(2):  # every session until it's fixed
             notice = self.start()
             self.assertIn("v0.0.1", notice["systemMessage"])
-            self.assertIn("/agent-git-gate:install-git-hooks", notice["hookSpecificOutput"]["additionalContext"])
+            self.assertIn("/agg:install-git-hooks", notice["hookSpecificOutput"]["additionalContext"])
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertEqual(agg.install_git_hooks(), 0)  # the promised command really updates it

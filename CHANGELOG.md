@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 — 2026-12-15
+
+- **The plugin is now called `agg`**, so its commands are short: `/agg:install-git-hooks`, `/agg:scan`, `/agg:uninstall-git-hooks`, `/agg:managed-settings`. The repo, the marketplace and the command-line tool keep the name `agent-git-gate`.
+- **Upgrading from 0.1.x:** `/plugin uninstall agent-git-gate@agent-git-gate`, then `/plugin marketplace update agent-git-gate` and `/plugin install agg@agent-git-gate`. Layer 2 git hooks you installed keep working; run `/agg:install-git-hooks` once to refresh them.
+
 ## 0.1.1 — 2026-12-14
 
 - Session notices are short and plain: the user sees one ⚠ line, and Claude says it in its first reply in 1-2 simple sentences, with no file paths. The install hint says what's covered by default and that installing the git hooks is safe and reversible.

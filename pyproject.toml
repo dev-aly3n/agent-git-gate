@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-git-gate"
-version = "0.1.1"
+version = "0.2.0"
 description = "Gate between git and AI coding agents: blocks repos whose agent config files auto-run commands."
 readme = "README.md"
 license = "MIT"

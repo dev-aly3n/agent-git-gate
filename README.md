@@ -44,28 +44,28 @@ Requires Python 3.9+, git, and Claude Code 2.1.295+ (for the hook's fail-closed 
 
 ```
 /plugin marketplace add dev-aly3n/agent-git-gate
-/plugin install agent-git-gate@agent-git-gate
+/plugin install agg@agent-git-gate
 ```
 
-The second command opens a review pane first. (Claude Code 2.1.275+ also accepts the one-step `/plugin install agent-git-gate --marketplace dev-aly3n/agent-git-gate`.) That installs **layer 1**. Then, inside Claude Code:
+The second command opens a review pane first. (Claude Code 2.1.275+ also accepts the one-step `/plugin install agg --marketplace dev-aly3n/agent-git-gate`.) The plugin's short name is **`agg`**, so all its commands start with `/agg:`. That installs **layer 1**. Then, inside Claude Code:
 
 | Skill | What it does |
 |---|---|
-| `/agent-git-gate:install-git-hooks` | **Layer 2.** Sets your global `core.hooksPath` (your existing hooks keep running) and copies the script to `~/.config/agent-git-gate/`, so the hooks survive plugin updates. It asks before changing anything. |
-| `/agent-git-gate:managed-settings` | **Layer 3.** Prints the managed-settings drop-in and the `sudo` commands to apply it yourself. It never writes anything. |
-| `/agent-git-gate:scan [path]` | Checks a folder before you open it with an agent. |
-| `/agent-git-gate:uninstall-git-hooks` | Removes layer 2 and restores your previous `core.hooksPath`. |
+| `/agg:install-git-hooks` | **Layer 2.** Sets your global `core.hooksPath` (your existing hooks keep running) and copies the script to `~/.config/agent-git-gate/`, so the hooks survive plugin updates. It asks before changing anything. |
+| `/agg:managed-settings` | **Layer 3.** Prints the managed-settings drop-in and the `sudo` commands to apply it yourself. It never writes anything. |
+| `/agg:scan [path]` | Checks a folder before you open it with an agent. |
+| `/agg:uninstall-git-hooks` | Removes layer 2 and restores your previous `core.hooksPath`. |
 
 **For a team,** commit this to the project's `.claude/settings.json`:
 
 ```json
 {
   "extraKnownMarketplaces": { "agent-git-gate": { "source": { "source": "github", "repo": "dev-aly3n/agent-git-gate" } } },
-  "enabledPlugins": { "agent-git-gate@agent-git-gate": true }
+  "enabledPlugins": { "agg@agent-git-gate": true }
 }
 ```
 
-Each teammate still installs it once: `claude plugin install agent-git-gate@agent-git-gate --scope project`.
+Each teammate still installs it once: `claude plugin install agg@agent-git-gate --scope project`.
 
 **Without Claude Code** (CI, other agents, a quick check):
 
@@ -75,12 +75,12 @@ uvx --from git+https://github.com/dev-aly3n/agent-git-gate agent-git-gate remote
 ```
 
 **What you'll be told, and when** (messages only; nothing on your system changes until you run the command):
-- In the first session after install, if the git hooks aren't set up yet, you see **once**: *"agent-git-gate is on… To also check pulls you run yourself, run `/agent-git-gate:install-git-hooks`."* Claude is told the same thing and mentions it in its first reply, so you won't miss it.
+- In the first session after install, if the git hooks aren't set up yet, you see **once**: *"agent-git-gate is on… To also check pulls you run yourself, run `/agg:install-git-hooks`."* Claude is told the same thing and mentions it in its first reply, so you won't miss it.
 - If you update the plugin while the git hooks still run an older copy, you get a notice **every session until you update them**, with the command to run. Hooks are never updated silently: they run on every pull, even outside Claude, so updating them is your decision. Read the release notes first.
 
-**Update:** `/plugin marketplace update agent-git-gate` (third-party marketplaces don't auto-update by default), then follow the notice: `/agent-git-gate:install-git-hooks` updates the git hooks' copy of the script.
+**Update:** `/plugin marketplace update agent-git-gate` (third-party marketplaces don't auto-update by default), then follow the notice: `/agg:install-git-hooks` updates the git hooks' copy of the script.
 
-**Uninstall, in this order:** run `/agent-git-gate:uninstall-git-hooks` first, then `claude plugin uninstall agent-git-gate@agent-git-gate`. For layer 3, an admin deletes the drop-in file it printed.
+**Uninstall, in this order:** run `/agg:uninstall-git-hooks` first, then `claude plugin uninstall agg@agent-git-gate`. For layer 3, an admin deletes the drop-in file it printed.
 
 **The gate protects itself.** Claude can't run `allow` or `uninstall-git-hooks` on its own: the hook blocks those unless you explicitly approve. Installing and scanning are always allowed.
 
