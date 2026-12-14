@@ -49,7 +49,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 HIGH, MEDIUM = "high", "medium"
 EXIT_CLEAN, EXIT_WARN, EXIT_HIGH, EXIT_ERROR = 0, 1, 2, 3
 BIG_SCRIPT = 1_000_000  # AI Hulud's loader is 6.9-7.5 MB; normal helper scripts are far smaller
@@ -953,6 +953,16 @@ def strip_prefixes(seg: List[str]) -> Tuple[List[str], bool, Dict[str, str]]:
     return seg, override, assigned
 
 
+def gh_fork_clones(seg: List[str]) -> bool:
+    """`gh repo fork` only downloads with --clone / --clone=true; --clone=false just creates the fork on GitHub."""
+    for a in seg:
+        if a == "--clone":
+            return True
+        if a.startswith("--clone="):
+            return a.split("=", 1)[1].lower() in ("1", "t", "true")
+    return False
+
+
 def find_git_actions(command: str, cwd: Path, depth: int = 0) -> List[GitAction]:
     """Every clone/fetch/update in a shell command, in order. Raises ValueError for shapes it can't judge."""
     text, extras = normalize(command)
@@ -1013,7 +1023,7 @@ def find_git_actions(command: str, cwd: Path, depth: int = 0) -> List[GitAction]
                         branch = a.split("=", 1)[1]
             actions.append(GitAction("clone", cwd, url=url, branch=branch, override=override))
             continue
-        if exe == "gh" and (seg[1:3] == ["pr", "checkout"] or seg[1:2] == ["co"] or (seg[1:3] == ["repo", "fork"] and any(a.startswith("--clone") for a in seg))):
+        if exe == "gh" and (seg[1:3] == ["pr", "checkout"] or seg[1:2] == ["co"] or (seg[1:3] == ["repo", "fork"] and gh_fork_clones(seg))):
             raise ValueError(f"gh {' '.join(seg[1:3])} downloads unreviewed code")
         if exe in ("hub", "degit") or (exe in ("npx", "bunx", "pnpx") and len(seg) > 1 and os.path.basename(seg[1]) == "degit"):
             raise ValueError(f"{exe} downloads repositories")

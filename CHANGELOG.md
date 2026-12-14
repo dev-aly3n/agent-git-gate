@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2 — 2026-12-15
+
+- Fix a false block: `gh repo fork … --clone=false` (create the fork on GitHub, download nothing) is no longer treated as a clone. `--clone` and `--clone=true` are still blocked.
+
 ## 0.3.1 — 2026-12-15
 
 - `uninstall-git-hooks`: if the hooks folder you had before installing no longer exists, it unsets `core.hooksPath` instead of pointing git at a missing folder, which would quietly disable every repo's own hooks, and says so.

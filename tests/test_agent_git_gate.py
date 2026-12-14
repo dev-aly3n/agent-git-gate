@@ -936,5 +936,15 @@ class UninstallTests(Isolated):
         self.assertTrue((self.tmp / "copy/.claude/settings.json.agg-quarantined").exists())  # never restored by itself
 
 
+
+class GhForkTests(Isolated):
+    def test_fork_without_clone_is_not_a_download(self) -> None:
+        for cmd in ("gh repo fork o/r --clone=false", "gh repo fork o/r --clone=false --remote=false", "gh repo fork o/r"):
+            self.assertEqual(agg.find_git_actions(cmd, self.tmp), [], cmd)
+        for cmd in ("gh repo fork o/r --clone", "gh repo fork o/r --clone=true", "gh repo fork o/r --clone=1"):
+            with self.assertRaises(ValueError, msg=cmd):
+                agg.find_git_actions(cmd, self.tmp)
+
+
 if __name__ == "__main__":
     unittest.main()
