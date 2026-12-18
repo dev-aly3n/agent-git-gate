@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.3 — 2026-12-18
+
+- **Agent-review mode (opt-in, off by default).** Turn it on with `agent-review on` or `AGG_AGENT_REVIEW=1`. A block then tells the agent to review the flagged files itself, read-only and as hostile data. On real danger or doubt it stops and alerts you. Only on a clear false alarm does it re-run that one command with `AGG_ALLOW=1` and tell you why. With the mode off, nothing changes. In this mode, changing the gate (`allow`, `uninstall-git-hooks`, `agent-review on|off`) needs `AGG_USER_APPROVED=1` instead of `AGG_ALLOW=1`. See the README for the trade-off.
+- Fix a false block: self-protection no longer fires on notes written with `cat > file <<'EOF'` or `tee`, when the command runs nothing else: only bare `cat`/`tee`, and no `$`, backticks or `<(…)` outside the heredoc. Heredocs fed to Python or other interpreters are still judged on their raw text.
+- Fix: several heredoc shapes that the shell reads differently could hide the commands after them from both checks, including a `git clone`. These are now blocked as "can't check":
+  - a delimiter like `<<E'OF'`
+  - `\v`, `\f` or `\r` before the delimiter
+  - `<<` inside `(( ))` arithmetic, where it's a shift, not a heredoc
+  - a backslash line continuation inside an unquoted heredoc body
+  
+  Heredocs with Windows (CRLF) line endings are blocked the same way. So are delimiters like `<<EOF-MSG`, and a line ending in `\` inside an unquoted heredoc, e.g. in a `git commit -F - <<EOF` message. Quote the delimiter (`<<'EOF'`) to avoid that.
+- Fix: `env -S '…'` / `--split-string` (also shortened, like `--split=`), which runs a command string the gate can't follow, is now blocked as "can't check" when the command involves git. Before, a `git clone` inside it wasn't seen.
+- In agent-review mode, a "can't check" block tells the agent that nothing was scanned yet. It must first read the incoming repository's agent config files, and if it can't, that counts as danger.
+- Reading `AGG_AGENT_REVIEW` or the config file is fine. Setting the variable or writing the config counts as switching the mode.
+
 ## 0.3.2 — 2026-12-15
 
 - Fix a false block: `gh repo fork … --clone=false` (create the fork on GitHub, download nothing) is no longer treated as a clone. `--clone` and `--clone=true` are still blocked.
