@@ -4,7 +4,7 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/agent_git_gate.py\" claude-hook", "timeout": 180, "onFailure": "block" }
+          { "type": "command", "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/agent_git_gate.py\" claude-hook", "timeout": 180, "onFailure": "block" }
         ]
       }
     ],
@@ -12,7 +12,7 @@
       {
         "matcher": "startup",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/agent_git_gate.py\" session-start", "timeout": 15 }
+          { "type": "command", "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/agent_git_gate.py\" session-start", "timeout": 15 }
         ]
       }
     ]

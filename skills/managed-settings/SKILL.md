@@ -4,6 +4,6 @@ disable-model-invocation: true
 ---
 Run this through the Bash tool and show the full output to the user:
 
-python3 "${CLAUDE_PLUGIN_ROOT}/agent_git_gate.py" managed-settings
+python3 -I "${CLAUDE_PLUGIN_ROOT}/agent_git_gate.py" managed-settings
 
 Do not write, copy or sudo anything yourself. Explain that the printed commands must be run by the user in their own terminal, after they have reviewed the JSON.

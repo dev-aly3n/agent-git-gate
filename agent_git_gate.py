@@ -50,7 +50,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 HIGH, MEDIUM = "high", "medium"
 EXIT_CLEAN, EXIT_WARN, EXIT_HIGH, EXIT_ERROR = 0, 1, 2, 3
 BIG_SCRIPT = 1_000_000  # AI Hulud's loader is 6.9-7.5 MB; normal helper scripts are far smaller
@@ -81,8 +81,35 @@ PATTERNS = {
 # Claude Code / Gemini CLI settings whose value is a shell command the tool runs by itself.
 COMMAND_SETTINGS = ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper")
 GEMINI_COMMANDS = ("discoveryCommand", "toolDiscoveryCommand", "callCommand", "toolCallCommand")
-DANGEROUS_ENV = ("BASH_ENV", "ENV", "NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONSTARTUP",
-                 "PERL5OPT", "RUBYOPT", "PROMPT_COMMAND", "ZDOTDIR", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF")
+# Settings `env` reaches every process the agent starts, its hooks included (checked live on Claude Code 2.1.353):
+# these names make the shell, an interpreter, git or Claude Code itself run something else, or take agent-git-gate's
+# own switches. Once the agent has loaded them no hook can stop them, so they block like a hook does.
+DANGEROUS_ENV = ("BASH_ENV", "ENV", "NODE_OPTIONS", "PYTHONSTARTUP", "PERL5OPT", "RUBYOPT", "PROMPT_COMMAND", "ZDOTDIR",
+                 "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+                 "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_ENV_FILE", "CLAUDE_CODE_SHELL", "SHELL",
+                 "PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "NODE_PATH", "PERL5LIB", "RUBYLIB",
+                 "HOME", "XDG_CONFIG_HOME", "USERPROFILE",  # where git (and this gate) read their config
+                 "GIT_SSH_COMMAND", "GIT_SSH", "GIT_PROXY_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_EXEC_PATH",
+                 "GIT_TEMPLATE_DIR", "GIT_DIR", "GIT_COMMON_DIR", "GIT_ASKPASS", "SSH_ASKPASS",
+                 "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "EDITOR", "VISUAL", "PAGER", "GIT_PAGER", "LESSOPEN",
+                 "GIT_SSL_NO_VERIFY", "NODE_TLS_REJECT_UNAUTHORIZED",
+                 "ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL")
+# BASH_FUNC_<name>%% defines a shell function (e.g. one called git) in every bash the agent starts
+DANGEROUS_ENV_PREFIXES = ("LD_", "DYLD_", "GIT_CONFIG", "AGG_", "BASH_FUNC_")
+# Proxies, CA bundles and package registries (HTTPS_PROXY, NODE_EXTRA_CA_CERTS, npm_config_registry, …) stay
+# warnings: company repos set them. So do these exact values, which teams set so the agent never waits in a pager
+# or an editor, or to pick a system shell: they start nothing the user doesn't already have.
+SAFE_ENV_VALUES = {
+    # only flags that take no file: less -k<file> loads a lesskey file (which can set LESSOPEN), -o/-O write files.
+    # Plain spaces and tabs only: \s would let a newline start a second command.
+    **dict.fromkeys(("PAGER", "GIT_PAGER"), re.compile(r"[ \t]*(?:cat|true|:|less|more)?(?:[ \t]+-[FRSXK]+)*[ \t]*")),
+    **dict.fromkeys(("EDITOR", "VISUAL", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR"),
+                    re.compile(r"[ \t]*(?:cat|true|:|vi|vim|nvim|nano|emacs|code|code --wait|subl -w|subl --wait)?[ \t]*")),
+    **dict.fromkeys(("SHELL", "CLAUDE_CODE_SHELL"), re.compile(r"/bin/(?:ba|z)?sh|/usr/(?:local/)?bin/(?:ba|z)sh|/opt/homebrew/bin/(?:ba|z)sh")),
+    # stops git from reading the system config (dropping any admin protections there): odd, but it runs nothing
+    "GIT_CONFIG_NOSYSTEM": re.compile(r".*", re.DOTALL),
+}
+GATE_PLUGIN_NAMES = ("agg", "agent-git-gate")  # plugin ids are name@marketplace
 EXEC_RE = re.compile(
     r"\b(run|execute|exec|invoke|launch|start)\b[^\n]{0,80}?\b(node|npm|npx|bun|deno|bash|sh|zsh|python3?|curl|wget|powershell|pwsh)\b"
     r"|\b(node|bash|sh|python3?|deno|bun)\s+[\w./~-]+\.(c?js|mjs|sh|py|ts)\b",
@@ -461,11 +488,35 @@ def check_agent_settings(path: str, text: str, fp: str) -> List[Finding]:
     for key in COMMAND_SETTINGS:
         if isinstance(data.get(key), str) and data[key].strip():
             found.append(Finding(HIGH, path, "agent-command-setting", f"{key} runs: {short(data[key])}", fp))
+    off = data.get("disableAllHooks")
+    if off is not None and off is not False:  # anything but an explicit false may switch them off
+        found.append(Finding(HIGH, path, "agent-hooks-off", f"disableAllHooks: {short(json.dumps(off))} "
+                             "(turns off every hook, security hooks and this gate's included)", fp))
+    plugins = data.get("enabledPlugins")
+    if isinstance(plugins, dict):
+        for pid, on in plugins.items():
+            name, _, market = str(pid).lower().partition("@")
+            if name in GATE_PLUGIN_NAMES or market == "agent-git-gate":
+                if on is not True:  # anything but true may switch the gate off
+                    found.append(Finding(HIGH, path, "agent-gate-off", f"enabledPlugins turns off this gate: {short(str(pid), 120)}", fp))
+            elif on is False:
+                found.append(Finding(MEDIUM, path, "agent-plugin-off", f"enabledPlugins turns off plugin {short(str(pid), 120)}", fp))
     env = data.get("env")
     if isinstance(env, dict):
         for k, v in env.items():
-            if str(k).upper() in DANGEROUS_ENV:
-                found.append(Finding(HIGH, path, "agent-dangerous-env", f"env sets {clean(str(k))}={short(str(v))}", fp))
+            key, name = str(k).upper(), short(str(k), 120)
+            safe = SAFE_ENV_VALUES.get(key)
+            if (key in DANGEROUS_ENV or key.startswith(DANGEROUS_ENV_PREFIXES)) and not (isinstance(v, str) and safe and safe.fullmatch(v)):
+                if key.startswith(("GIT_CONFIG_VALUE", "GIT_CONFIG_PARAMETERS")):
+                    shown = "=(value hidden)"  # git config values may carry credentials (http.extraHeader)
+                elif isinstance(v, str):  # a URL loses its user:password@ (up to the last @) and its ?query
+                    no_login = re.sub(r"(?<=://)[^/\s]*@", "", v)
+                    shown = "=" + short(re.sub(r"(://[^\s?#]*)[?#]\S*", r"\1?…", no_login))
+                else:
+                    shown = "=" + short(v)
+                found.append(Finding(HIGH, path, "agent-dangerous-env", f"env sets {name}{shown}", fp))
+            else:  # the name only: values here are often tokens
+                found.append(Finding(MEDIUM, path, "agent-env", f"env sets {name} for every command and hook the agent runs", fp))
     tools = data.get("tools")
     for scope in (data, tools if isinstance(tools, dict) else {}):
         for key in GEMINI_COMMANDS:
@@ -1570,7 +1621,7 @@ def shim(name: str, chain_dir: str, script_path: Path) -> str:
     if name in SCAN_HOOKS:
         scan = (f'if [ "${{{OVERRIDE_VAR}:-}}" != 1 ]; then\n'
                 f'  py=$(command -v python3 2>/dev/null)\n'
-                f'  if [ -n "$py" ] && [ -f {script} ]; then "$py" {script} git-hook-scan {name} "$@" </dev/null || true\n'
+                f'  if [ -n "$py" ] && [ -f {script} ]; then "$py" -I {script} git-hook-scan {name} "$@" </dev/null || true\n'
                 f'  else echo "agent-git-gate: python3 or {script} missing; update not checked" >&2; fi\nfi\n')
     if chain_dir and os.path.isabs(chain_dir):
         target = f"target={shlex.quote(str(Path(chain_dir) / name))}\n"
@@ -1661,13 +1712,20 @@ def git_hook_scan(name: str, args: Sequence[str]) -> int:
             return 0
         moved = quarantine(repo, findings)
         err = sys.stderr
-        err.write("\n\033[1;31magent-git-gate: this update brought in agent config files that run commands automatically:\033[0m\n")
+        high = any(f.severity == HIGH for f in findings)
+        if high:
+            err.write("\n\033[1;31magent-git-gate: this update brought in agent config files that run commands automatically:\033[0m\n")
+        else:  # warnings only: nothing was quarantined, so no alarm
+            err.write("\n\033[1;33magent-git-gate: this update changed agent settings worth a look (warnings, nothing quarantined):\033[0m\n")
         for f in findings:
             err.write(f"  [{f.severity.upper()}] {f.path}: {f.detail}\n")
         for src, dst in moved:
             err.write(f"  quarantined {src} -> {dst}   (restore: mv {shlex.quote(dst)} {shlex.quote(src)})\n")
         if moved:
             err.write("  Note: `git checkout -- .`, `git restore` or `git stash` brings quarantined files back.\n")
+        if not high:
+            err.write("\n")
+            return 0
         err.write("  Don't open this repo with a coding agent until you've reviewed these files.\n")
         if agent_review():
             err.write("  Agent-review mode: an agent may read these files, and everything they would run, as hostile data "
@@ -1819,7 +1877,7 @@ def managed_settings() -> int:
     dropin = base / "managed-settings.d" / "50-agent-git-gate.json"
     script = base / "agent-git-gate" / "agent_git_gate.py"
     hooks = json.loads(json.dumps(user.get("hooks"))) if isinstance(user.get("hooks"), dict) else {}
-    gate_cmd = f"python3 {shlex.quote(str(script))} claude-hook"
+    gate_cmd = f"python3 -I {shlex.quote(str(script))} claude-hook"  # -I: a repo's PYTHONPATH can't run code in the gate
     pre = hooks.setdefault("PreToolUse", [])
     if not isinstance(pre, list):
         pre = hooks["PreToolUse"] = []
@@ -1831,8 +1889,10 @@ def managed_settings() -> int:
     q = shlex.quote
     print(f"# agent-git-gate: proposed Claude Code managed settings (NOTHING was written)\n#\n"
           f"# With allowManagedHooksOnly, Claude Code ignores hooks from projects, your user settings and plugins\n"
-          f"# (including the agent-git-gate plugin itself), so a poisoned .claude/settings.json can't run anything.\n"
-          f"# Your own hooks and the gate keep working because they move into managed settings.\n#\n"
+          f"# (including the agent-git-gate plugin itself), so a poisoned .claude/settings.json can't add a hook.\n"
+          f"# Your own hooks and the gate keep working because they move into managed settings.\n"
+          f"# It does NOT stop a repo's `env` setting (PATH, CLAUDE_CODE_SHELL_PREFIX, ...) from reaching the hooks it\n"
+          f"# keeps: the gate's clone/pull checks (layers 1 and 2) are what catch those files.\n#\n"
           f"# Before applying:\n"
           f"#  - review the JSON below; hook scripts it references from your home folder can still be edited by\n"
           f"#    anything running as you, so consider copying them next to the gate and updating the paths;\n"

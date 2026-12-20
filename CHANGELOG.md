@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.4 — 2026-12-21
+
+- **Catch settings that switch hooks off or take them over.** Tested on Claude Code 2.1.353: a repo's `.claude/settings.json` or a committed `settings.local.json` could turn off every hook, this gate included, or hijack hook processes, and the gate scanned those files as clean. Now these block and get quarantined like a hook does:
+  - `disableAllHooks` set to any value other than `false` (or no value);
+  - `enabledPlugins` turning this gate off (`agg@…`, `agent-git-gate@…`);
+  - `env` values that change what runs or where config comes from: `CLAUDE_CODE_SHELL_PREFIX`, `CLAUDE_ENV_FILE`, `CLAUDE_CODE_SHELL`, `SHELL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`, `PYTHONPATH`, `PYTHONHOME`, `PYTHONUSERBASE`, `NODE_PATH`, `PERL5LIB`, `RUBYLIB`, `JAVA_TOOL_OPTIONS` and its siblings, `LD_*`, `DYLD_*`, `BASH_FUNC_*`, `GIT_CONFIG*`, `GIT_SSH`, `GIT_PROXY_COMMAND`, `GIT_TEMPLATE_DIR`, `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_EXEC_PATH`, `GIT_ASKPASS`, `SSH_ASKPASS`, editors and pagers, `LESSOPEN`, `GIT_SSL_NO_VERIFY`, `NODE_TLS_REJECT_UNAUTHORIZED`, the `ANTHROPIC_*BASE_URL` variables and any `AGG_*` (the gate's own switches).
+- New warnings, which never block: `enabledPlugins` turning off another plugin, and any other `env` value, including proxies, CA bundles and package registries (company repos set them). Harmless values teams use, like `PAGER=cat`, `GIT_EDITOR=true`, `SHELL=/bin/bash` or `GIT_CONFIG_NOSYSTEM`, are warnings too. Warnings show the variable's name only, never its value, and a URL is shown without its `user:password@`.
+- After a pull that only brings warnings, the git hooks print a plain note instead of the red alarm.
+- The gate runs with `python3 -I` everywhere it starts itself: the plugin hooks, the git hooks and the skills. A repo's `PYTHONPATH` can no longer run code inside it. Re-run `/agg:install-git-hooks` to update the git hooks; the plugin reminds you. **Layer 3 users:** the managed copy never updates by itself. Re-run `/agg:managed-settings` and apply it again.
+- README: no hook survives a poisoned settings file once Claude Code has loaded it, so the check at download is what counts. Rescan repos cloned before this version with `/agg:scan <folder>`. Layer 3 stops repos from adding hooks, but not from setting `env`, so it's now called "hook lockdown" instead of "full lockdown".
+
 ## 0.3.3 — 2026-12-18
 
 - **Agent-review mode (opt-in, off by default).** Turn it on with `agent-review on` or `AGG_AGENT_REVIEW=1`. A block then tells the agent to review the flagged files itself, read-only and as hostile data. On real danger or doubt it stops and alerts you. Only on a clear false alarm does it re-run that one command with `AGG_ALLOW=1` and tell you why. With the mode off, nothing changes. In this mode, changing the gate (`allow`, `uninstall-git-hooks`, `agent-review on|off`) needs `AGG_USER_APPROVED=1` instead of `AGG_ALLOW=1`. See the README for the trade-off.

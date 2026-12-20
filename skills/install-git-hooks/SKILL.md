@@ -6,4 +6,4 @@ disable-model-invocation: true
 2. Tell the user exactly what will change: core.hooksPath will point to ~/.config/agent-git-gate/hooks, a copy of the gate script goes to ~/.config/agent-git-gate/, and their existing hooks keep running (chained). Wait for an explicit yes.
 3. Only after a yes, run through the Bash tool (so the normal permission prompt applies) and report the output verbatim:
 
-python3 "${CLAUDE_PLUGIN_ROOT}/agent_git_gate.py" install-git-hooks
+python3 -I "${CLAUDE_PLUGIN_ROOT}/agent_git_gate.py" install-git-hooks
